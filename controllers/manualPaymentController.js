@@ -3,6 +3,7 @@ const Payment = require("../models/Payment");
 const Client = require("../models/Client");
 const Plan = require("../models/Plan");
 const { unavailablePlanMessage } = require("../utils/planAvailability");
+const { startForPlan, endFinishedParts } = require("../utils/packageAccess");
 const EBook = require("../models/EBook");
 const Course = require("../models/Course");
 const SalesLog = require("../models/SalesLog");
@@ -24,16 +25,6 @@ const {
   validateCoupon,
   couponAppliesToType,
 } = require("../utils/couponDiscount");
-
-// Where newly bought days start: the end of the client's current access
-// if it's still running, otherwise now. Renewing early used to count the
-// new days from today, so a client with 10 days left who bought 30 ended
-// up with 30, not 40 — the days they'd already paid for were lost.
-const accessStartFor = (client) => {
-  const now = new Date();
-  const current = client.access_expires_at ? new Date(client.access_expires_at) : null;
-  return current && current > now ? current : now;
-};
 
 const PLAN_TYPE_LABELS = {
   dietplan: "Dietplan",
@@ -454,13 +445,30 @@ const confirmManualPayment = async (req, res) => {
       const receiptItems = [];
       let receiptCurrency = null;
 
-      // Bought days go after any days the client still has left.
-      const startFrom = accessStartFor(client);
+      // Parts whose days are over switch off first, so the client gets
+      // exactly what this purchase adds. Bought days go after the days the
+      // client still has of the same part (see utils/packageAccess.js).
+      endFinishedParts(client, { atPurchase: true });
+      const purchaseTime = new Date();
+      // As things stood before this purchase — plans bought together (a
+      // Dietplan + Workout combo) don't push each other's start.
+      const beforePurchase = {
+        has_dietplan: client.has_dietplan,
+        has_workout: client.has_workout,
+        access_expires_at: client.access_expires_at,
+        active_plans: [...client.active_plans],
+      };
+      const startByType = {};
       for (const p of batchPayments) {
         const plan = await Plan.findById(p.plan_ref);
         if (!plan) continue;
 
-        const expiresAt = new Date(startFrom);
+        startByType[plan.product_type] ??= startForPlan(
+          beforePurchase,
+          plan.product_type,
+          purchaseTime,
+        );
+        const expiresAt = new Date(startByType[plan.product_type]);
         expiresAt.setDate(expiresAt.getDate() + plan.duration_days);
         client.active_plans.push({
           plan_ref: plan._id,

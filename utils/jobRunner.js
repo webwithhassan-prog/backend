@@ -5,6 +5,7 @@ const { runClassReminders, POLL_MS } = require("./classReminderScheduler");
 const { runCheckinReminders } = require("./checkinReminderScheduler");
 const { runMaintenance } = require("./maintenanceScheduler");
 const { runClassStartingSoon } = require("./classStartingSoonScheduler");
+const { runPackagePartExpiry } = require("./packageAccess");
 
 const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 const TICK_MS = 5 * 60 * 1000;
@@ -20,6 +21,9 @@ const JOBS = [
   { name: "classStartingSoon", everyMs: 0, run: runClassStartingSoon },
   { name: "checkinReminders", everyMs: ONE_DAY_MS, run: runCheckinReminders },
   { name: "maintenance", everyMs: ONE_DAY_MS, run: runMaintenance },
+  // Switches off a Dietplan / Home Workouts part when its days end while
+  // the client's other part runs on.
+  { name: "packagePartExpiry", everyMs: 60 * 60 * 1000, run: runPackagePartExpiry },
 ];
 
 const lastRunAt = {};
