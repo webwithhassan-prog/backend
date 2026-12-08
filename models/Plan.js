@@ -38,6 +38,33 @@ const planSchema = new mongoose.Schema(
       type: Boolean,
       default: false,
     },
+    // Limited-time package (e.g. a 2-3 day special): shown on the packages
+    // page with a "Limited offer" badge only between available_from and
+    // available_until, and can't be bought outside that window. Empty
+    // available_from = from as soon as it's saved.
+    is_limited: {
+      type: Boolean,
+      default: false,
+    },
+    offer_title: {
+      type: String,
+      trim: true,
+      default: "",
+    },
+    // Optional "was" price shown crossed out next to the offer price.
+    compare_at_price: {
+      type: Number,
+      default: null,
+      min: [0, "Regular price can't be negative"],
+    },
+    available_from: {
+      type: Date,
+      default: null,
+    },
+    available_until: {
+      type: Date,
+      default: null,
+    },
   },
   { timestamps: true },
 );

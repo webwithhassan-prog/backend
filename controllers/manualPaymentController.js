@@ -2,6 +2,7 @@ const crypto = require("crypto");
 const Payment = require("../models/Payment");
 const Client = require("../models/Client");
 const Plan = require("../models/Plan");
+const { unavailablePlanMessage } = require("../utils/planAvailability");
 const EBook = require("../models/EBook");
 const Course = require("../models/Course");
 const SalesLog = require("../models/SalesLog");
@@ -107,6 +108,8 @@ const initiateManualPayment = async (req, res) => {
       if (plans.length !== plan_ids.length) {
         return res.status(404).json({ message: "One or more plans not found" });
       }
+      const unavailable = unavailablePlanMessage(plans);
+      if (unavailable) return res.status(400).json({ message: unavailable });
 
       let coupon = null;
       if (coupon_code) {

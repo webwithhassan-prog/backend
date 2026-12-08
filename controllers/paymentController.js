@@ -3,6 +3,7 @@ const stripe = Stripe(process.env.STRIPE_SECRET_KEY);
 const Payment = require("../models/Payment");
 const Client = require("../models/Client");
 const Plan = require("../models/Plan");
+const { unavailablePlanMessage } = require("../utils/planAvailability");
 const EBook = require("../models/EBook");
 const Course = require("../models/Course");
 const SalesLog = require("../models/SalesLog");
@@ -167,6 +168,8 @@ const createStripeCheckout = async (req, res) => {
     if (plans.length !== plan_ids.length) {
       return res.status(404).json({ message: "One or more plans not found" });
     }
+    const unavailable = unavailablePlanMessage(plans);
+    if (unavailable) return res.status(400).json({ message: unavailable });
 
     // Coupon is validated here, never trusting a client-supplied discount.
     let coupon = null;
