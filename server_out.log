@@ -1,3 +1,4 @@
-◇ injected env (13) from .env // tip: ⌁ auth for agents [www.vestauth.com]
+◇ injected env (17) from .env // tip: ⌘ enable debugging { debug: true }
 Server running on port 5000
-MongoDB connected: ac-fvqnqf1-shard-00-00.lmu09oq.mongodb.net
+MongoDB connected: ac-fvqnqf1-shard-00-02.lmu09oq.mongodb.net
+Schedulers disabled (DISABLE_SCHEDULERS=1)

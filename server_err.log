@@ -1,2 +1,1 @@
-(node:3972) [MONGOOSE] Warning: mongoose: the `new` option for `findOneAndUpdate()` and `findOneAndReplace()` is deprecated. Use `returnDocument: 'after'` instead.
-(Use `node --trace-warnings ...` to show where the warning was created)
+VAPID_PUBLIC_KEY/VAPID_PRIVATE_KEY not set — push notifications are disabled.
