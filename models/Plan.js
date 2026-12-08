@@ -65,6 +65,12 @@ const planSchema = new mongoose.Schema(
       type: Date,
       default: null,
     },
+    // A limited-time package also shows on the homepage (off = packages
+    // page only).
+    show_on_homepage: {
+      type: Boolean,
+      default: true,
+    },
   },
   { timestamps: true },
 );
