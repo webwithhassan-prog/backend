@@ -1,11 +1,12 @@
 const TimeSlot = require("../models/TimeSlot");
 const { runRegeneration } = require("./timetableController");
+const { classTypeOf, withClassType } = require("../utils/classType");
 
 // Public view of a slot: when it runs, never its Zoom link (that's only
 // handed out to clients through /join). Fields are listed explicitly —
 // older slot documents still carry zoom_join_url/zoom_meeting_id from
 // before the Zoom link moved to Settings.
-const PUBLIC_FIELDS = "trainer_ref hour minute days";
+const PUBLIC_FIELDS = "trainer_ref class_type hour minute days";
 
 // @desc Public — class times and the days each one runs on
 const getPublicTimeSlots = async (req, res) => {
@@ -14,7 +15,7 @@ const getPublicTimeSlots = async (req, res) => {
       .select(PUBLIC_FIELDS)
       .populate("trainer_ref", "name")
       .sort({ hour: 1, minute: 1 });
-    res.json(slots);
+    res.json(slots.map(withClassType));
   } catch (err) {
     res.status(500).json({ message: err.message });
   }
@@ -27,7 +28,7 @@ const getTimeSlots = async (req, res) => {
       .select(`${PUBLIC_FIELDS} class_zoom_url`)
       .populate("trainer_ref", "name")
       .sort({ hour: 1, minute: 1 });
-    res.json(slots);
+    res.json(slots.map(withClassType));
   } catch (err) {
     res.status(500).json({ message: err.message });
   }
@@ -37,7 +38,13 @@ const getTimeSlots = async (req, res) => {
 // as-is.
 const slotFields = (body) => {
   const out = {};
-  if (body.trainer_ref !== undefined) out.trainer_ref = body.trainer_ref;
+  if (body.trainer_ref !== undefined) out.trainer_ref = body.trainer_ref || null;
+  if (body.class_type !== undefined) {
+    if (body.class_type !== "live" && body.class_type !== "recorded") {
+      throw new Error("Choose Live or Recorded");
+    }
+    out.class_type = body.class_type;
+  }
   if (body.hour !== undefined) out.hour = Number(body.hour);
   if (body.minute !== undefined) out.minute = Number(body.minute);
   if (body.days !== undefined) {
@@ -80,6 +87,10 @@ const createTimeSlot = async (req, res) => {
     return res.status(400).json({ message: err.message });
   }
   try {
+    fields.class_type ??= "live";
+    if (fields.class_type === "live" && !fields.trainer_ref) {
+      return res.status(400).json({ message: "Choose a trainer for a live class" });
+    }
     const slot = await TimeSlot.create(fields);
     await regenerateQuietly();
     res.status(201).json(slot);
@@ -97,6 +108,13 @@ const updateTimeSlot = async (req, res) => {
     return res.status(400).json({ message: err.message });
   }
   try {
+    const current = await TimeSlot.findById(req.params.id).populate("trainer_ref", "name");
+    if (!current) return res.status(404).json({ message: "Time slot not found" });
+    const classType = fields.class_type ?? classTypeOf(current);
+    const trainer = fields.trainer_ref !== undefined ? fields.trainer_ref : current.trainer_ref;
+    if (classType === "live" && !trainer) {
+      return res.status(400).json({ message: "Choose a trainer for a live class" });
+    }
     const slot = await TimeSlot.findByIdAndUpdate(req.params.id, fields, {
       returnDocument: "after",
       runValidators: true,

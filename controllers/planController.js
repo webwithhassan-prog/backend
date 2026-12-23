@@ -1,6 +1,8 @@
 const Plan = require("../models/Plan");
 const { getActiveOffer, applyDiscount } = require("../utils/offerDiscount");
 const { availablePlanFilter } = require("../utils/planAvailability");
+const { seatsLeft } = require("../utils/offerSeats");
+const Payment = require("../models/Payment");
 
 // @desc Get all plans (public) — each plan includes any currently active
 // discount so the pricing page can show it without a second request
@@ -18,6 +20,8 @@ const getPublicPlans = async (req, res) => {
           // When a limited-time offer ends — the site drops the discount
           // then, even on a page loaded earlier.
           discount_ends_at: endsAt,
+          // null = no seat limit; 0 = shown as sold out.
+          seats_left: seatsLeft(plan),
         };
       }),
     );
@@ -71,7 +75,16 @@ const prepareLimitedFields = (body, current) => {
     }
   }
   if (body.compare_at_price === "" ) body.compare_at_price = null;
-  if (!isLimited) return null;
+  if (body.seats_total === "") body.seats_total = null;
+  // The count only moves through purchases, the seat buttons, or a reset —
+  // a form opened before a sale must not put the old number back.
+  delete body.seats_taken;
+  if (body.reset_seats === true) body.seats_taken = 0;
+  delete body.reset_seats;
+  if (!isLimited) {
+    body.seats_total = null;
+    return null;
+  }
   const from = body.available_from !== undefined ? body.available_from : current?.available_from;
   const until = body.available_until !== undefined ? body.available_until : current?.available_until;
   if (!until) return "Choose when the limited-time offer ends";
@@ -135,9 +148,58 @@ const updatePlan = async (req, res) => {
   }
 };
 
+// @desc Take one seat off a limited-time offer by hand (someone who paid
+// outside the website), or give one back. Body: { action: "take" | "give" }
+const adjustSeats = async (req, res) => {
+  const { action } = req.body || {};
+  if (action !== "take" && action !== "give") {
+    return res.status(400).json({ message: "action must be take or give" });
+  }
+  try {
+    // The limits are part of the update itself, so two clicks (or a click
+    // and a sale) at once can't go past them.
+    const plan = await Plan.findOneAndUpdate(
+      {
+        _id: req.params.id,
+        is_limited: true,
+        seats_total: { $ne: null },
+        ...(action === "take"
+          ? { $expr: { $lt: [{ $ifNull: ["$seats_taken", 0] }, "$seats_total"] } }
+          : { seats_taken: { $gt: 0 } }),
+      },
+      { $inc: { seats_taken: action === "take" ? 1 : -1 } },
+      { returnDocument: "after" },
+    );
+    if (plan) return res.json(plan);
+    const existing = await Plan.findById(req.params.id);
+    if (!existing) return res.status(404).json({ message: "Plan not found" });
+    return res.status(400).json({
+      message:
+        seatsLeft(existing) === null
+          ? "This offer has no seat limit"
+          : action === "take"
+            ? "No seats left to take"
+            : "No seats have been taken yet",
+    });
+  } catch (err) {
+    sendPlanError(res, err);
+  }
+};
+
 // @desc Delete a plan
 const deletePlan = async (req, res) => {
   try {
+    // Confirming a manual payment needs its package.
+    const waiting = await Payment.countDocuments({
+      plan_ref: req.params.id,
+      gateway: "manual",
+      status: "pending",
+    });
+    if (waiting > 0) {
+      return res.status(400).json({
+        message: `${waiting} manual payment${waiting === 1 ? " is" : "s are"} waiting for this package — confirm or reject ${waiting === 1 ? "it" : "them"} first.`,
+      });
+    }
     const plan = await Plan.findByIdAndDelete(req.params.id);
     if (!plan) return res.status(404).json({ message: "Plan not found" });
     res.json({ message: "Plan removed" });
@@ -151,5 +213,6 @@ module.exports = {
   getPlans,
   createPlan,
   updatePlan,
+  adjustSeats,
   deletePlan,
 };

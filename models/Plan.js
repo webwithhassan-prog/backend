@@ -65,6 +65,23 @@ const planSchema = new mongoose.Schema(
       type: Date,
       default: null,
     },
+    // Seats on a limited-time package; empty = no limit. One is taken when
+    // a purchase completes, and the admin can take or give back seats by
+    // hand (sales made outside the website) — see utils/offerSeats.js.
+    seats_total: {
+      type: Number,
+      default: null,
+      min: [1, "Seats must be at least 1"],
+      validate: {
+        validator: (v) => v == null || Number.isInteger(v),
+        message: "Seats must be a whole number",
+      },
+    },
+    seats_taken: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
     // A limited-time package also shows on the homepage (off = packages
     // page only).
     show_on_homepage: {

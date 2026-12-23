@@ -51,6 +51,8 @@ const classJoinFor = async (client, classId) => {
 
   const classDoc = await Class.findById(classId);
   if (!classDoc) return { status: 404, message: "Class not found" };
+  if (classDoc.status === "cancelled")
+    return { status: 403, message: "This class has been cancelled" };
   if (!classDoc.zoom_join_url)
     return { status: 404, message: "Zoom link not available yet" };
 

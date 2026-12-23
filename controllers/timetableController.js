@@ -3,6 +3,7 @@ const TimeSlot = require("../models/TimeSlot");
 const Class = require("../models/Class");
 const { pktToDate, toPKTParts } = require("../utils/pktTime");
 const { getOrCreateSettings } = require("../utils/zoomLinkRotation");
+const { classTypeOf } = require("../utils/classType");
 
 // TimeSlot.hour/minute are entered by the admin as Pakistan time — see the
 // "Time is in Pakistan time" hint on the admin form. `new Date(year,
@@ -11,6 +12,19 @@ const { getOrCreateSettings } = require("../utils/zoomLinkRotation");
 // later than intended. pktToDate builds the correct absolute instant
 // regardless of what timezone the server process runs in.
 
+// Slots from before class_type existed get theirs from the trainer's name
+// ("Recorded Class"), saved so it survives that trainer being renamed or
+// deleted.
+const saveMissingClassTypes = async () => {
+  const untyped = await TimeSlot.find({ class_type: null }).populate("trainer_ref", "name");
+  for (const slot of untyped) {
+    await TimeSlot.updateOne(
+      { _id: slot._id, class_type: null },
+      { $set: { class_type: classTypeOf(slot) } },
+    );
+  }
+};
+
 // Core regeneration logic, shared by the manual admin trigger and the
 // daily auto-regeneration scheduler. Regenerates the next 7 days of Class
 // documents from DayPlan + TimeSlot patterns. Updates existing classes in
@@ -18,6 +32,7 @@ const { getOrCreateSettings } = require("../utils/zoomLinkRotation");
 // aren't lost — only creates new ones for days/slots that don't exist yet.
 const runRegeneration = async () => {
   const dayPlans = await DayPlan.find();
+  await saveMissingClassTypes();
   const timeSlots = await TimeSlot.find();
 
   if (dayPlans.length === 0 || timeSlots.length === 0) {
@@ -74,8 +89,9 @@ const runRegeneration = async () => {
         const zoomChanged =
           existing.zoom_meeting_id !== zoomMeetingId ||
           existing.zoom_join_url !== zoomJoinUrl;
-        if (existing.type !== type || zoomChanged) {
+        if (existing.type !== type || existing.class_type !== slot.class_type || zoomChanged) {
           existing.type = type;
+          existing.class_type = slot.class_type;
           existing.zoom_meeting_id = zoomMeetingId;
           existing.zoom_join_url = zoomJoinUrl;
           await existing.save();
@@ -84,6 +100,7 @@ const runRegeneration = async () => {
       } else {
         await Class.create({
           trainer_ref: slot.trainer_ref,
+          class_type: slot.class_type,
           type,
           datetime,
           zoom_meeting_id: zoomMeetingId,
@@ -100,7 +117,7 @@ const runRegeneration = async () => {
   // past history is untouched.
   const validKeys = new Set(
     timeSlots.flatMap((s) =>
-      TimeSlot.daysOf(s).map((d) => `${s.trainer_ref}-${s.hour}-${s.minute}-${d}`),
+      TimeSlot.daysOf(s).map((d) => `${s.trainer_ref || ""}-${s.hour}-${s.minute}-${d}`),
     ),
   );
 
@@ -112,7 +129,7 @@ const runRegeneration = async () => {
       // this recovers the admin-entered slot hour/minute regardless of
       // the server process's own timezone.
       const { hour: pktHour, minute, dayOfWeek } = toPKTParts(d);
-      const key = `${c.trainer_ref}-${pktHour}-${minute}-${dayOfWeek}`;
+      const key = `${c.trainer_ref || ""}-${pktHour}-${minute}-${dayOfWeek}`;
       return !validKeys.has(key);
     })
     .map((c) => c._id);
@@ -228,6 +245,7 @@ const setZoomMode = async (req, res) => {
 module.exports = {
   regenerateSchedule,
   runRegeneration,
+  saveMissingClassTypes,
   getZoomLink,
   setZoomLink,
   setZoomMode,

@@ -2,10 +2,16 @@ const mongoose = require('mongoose');
 
 const classSchema = new mongoose.Schema(
   {
+    // Empty for a recorded class without a trainer.
     trainer_ref: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Trainer',
-      required: true,
+      default: null,
+    },
+    // Copied from the time slot; see utils/classType.js for older classes.
+    class_type: {
+      type: String,
+      enum: ['live', 'recorded'],
     },
     type: {
       type: String,

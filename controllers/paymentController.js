@@ -4,6 +4,7 @@ const Payment = require("../models/Payment");
 const Client = require("../models/Client");
 const Plan = require("../models/Plan");
 const { unavailablePlanMessage } = require("../utils/planAvailability");
+const { takeSeat } = require("../utils/offerSeats");
 const { startForPlan, endFinishedParts } = require("../utils/packageAccess");
 const EBook = require("../models/EBook");
 const Course = require("../models/Course");
@@ -228,6 +229,12 @@ const createStripeCheckout = async (req, res) => {
       managed_payments: { enabled: false },
       success_url: `${process.env.CLIENT_URL}/payment-success?session_id={CHECKOUT_SESSION_ID}`,
       cancel_url: `${process.env.CLIENT_URL}/payment-cancelled`,
+      // A payment page normally stays open for 24 hours, so an offer could
+      // still be paid for long after it ended or sold out. 30 minutes is
+      // the shortest Stripe allows; one more covers clock differences.
+      ...(plans.some((p) => p.is_limited) && {
+        expires_at: Math.floor(Date.now() / 1000) + 31 * 60,
+      }),
       ...guestCollectionFields(!client_id),
       metadata: {
         type: "package",
@@ -562,6 +569,7 @@ const handleCheckoutCompleted = async (session) => {
       );
       payment.invoice_number = invoiceNumber;
       await payment.save();
+      await takeSeat(plan._id);
 
       await SalesLog.create({
         category: "package",

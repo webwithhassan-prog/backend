@@ -8,6 +8,7 @@ const {
   getPlans,
   createPlan,
   updatePlan,
+  adjustSeats,
   deletePlan,
 } = require("../controllers/planController");
 
@@ -16,6 +17,7 @@ router.get("/public", cachePublic(), getPublicPlans);
 router.get("/", protect, adminOnly, getPlans);
 router.post("/", protect, adminOnly, createPlan);
 router.put("/:id", protect, adminOnly, updatePlan);
+router.post("/:id/seats", protect, adminOnly, adjustSeats);
 router.delete("/:id", protect, adminOnly, deletePlan);
 
 module.exports = router;

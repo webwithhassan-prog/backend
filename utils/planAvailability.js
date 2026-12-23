@@ -1,3 +1,5 @@
+const { isSoldOut } = require("./offerSeats");
+
 // Limited-time packages are only on sale inside their window; regular
 // packages always are.
 
@@ -23,7 +25,9 @@ const isPlanAvailable = (plan, now = new Date()) => {
 // Message for checkout when a limited package can't be bought (yet / any more).
 const unavailablePlanMessage = (plans, now = new Date()) => {
   const bad = plans.find((p) => !isPlanAvailable(p, now));
-  if (!bad) return null;
+  if (!bad) {
+    return plans.some(isSoldOut) ? "Sorry, all seats for this offer are taken" : null;
+  }
   return bad.available_from && bad.available_from > now
     ? "This limited-time offer hasn't started yet"
     : "This limited-time offer has ended";

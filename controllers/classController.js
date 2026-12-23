@@ -2,15 +2,20 @@ const Class = require('../models/Class');
 const Trainer = require('../models/Trainer');
 const { createZoomMeeting } = require('../services/zoomService');
 const { startOfDayPKT } = require('../utils/pktTime');
+const { withClassType, trainerDisplayName } = require('../utils/classType');
+
+// Classes run for an hour.
+const CLASS_DURATION_MS = 60 * 60 * 1000;
 
 // @desc Get all classes (public — limited fields). Defaults to upcoming-only
 // (used by the public "Join Class" picker, which shouldn't offer classes
-// that have already happened). Pass ?scope=today to also include classes
+// that are over — one still running stays listed, so a client who is a few
+// minutes late can join it). Pass ?scope=today to also include classes
 // already conducted earlier today (used by the client dashboard, which
 // shows the full day's schedule with past slots marked "Class Done").
 const getPublicClasses = async (req, res) => {
   try {
-    let fromDate = new Date();
+    let fromDate = new Date(Date.now() - CLASS_DURATION_MS);
     if (req.query.scope === 'today') {
       // Classes are scheduled in Pakistan time, so "today" must be start
       // of day in PKT — server-local midnight (UTC on Render) is off by
@@ -19,8 +24,9 @@ const getPublicClasses = async (req, res) => {
     }
     const classes = await Class.find({ datetime: { $gte: fromDate } })
       .populate('trainer_ref', 'name')
-      .select('type datetime trainer_ref status cancel_reason');
-    res.json(classes);
+      .select('type class_type datetime trainer_ref status cancel_reason')
+      .sort({ datetime: 1 });
+    res.json(classes.map(withClassType));
   } catch (err) {
     res.status(500).json({ message: err.message });
   }
@@ -39,7 +45,7 @@ const getClasses = async (req, res) => {
       if (to) filter.datetime.$lte = new Date(to);
     }
     const classes = await Class.find(filter).populate('trainer_ref', 'name specialty');
-    res.json(classes);
+    res.json(classes.map(withClassType));
   } catch (err) {
     res.status(500).json({ message: err.message });
   }
@@ -58,7 +64,7 @@ const createClass = async (req, res) => {
 
     try {
       const zoomMeeting = await createZoomMeeting({
-        topic: `${type} with ${trainer.name}`,
+        topic: `${type} with ${trainerDisplayName(trainer.name)}`,
         startTime: new Date(datetime).toISOString(),
         duration: 60,
       });

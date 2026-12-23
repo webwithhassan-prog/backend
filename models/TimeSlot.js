@@ -4,10 +4,18 @@ const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6]; // 0 = Sunday ... 6 = Saturday
 
 const timeSlotSchema = new mongoose.Schema(
   {
+    // Needed for a live class (checked in timeSlotController); a recorded
+    // one can go without.
     trainer_ref: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Trainer',
-      required: true,
+      default: null,
+    },
+    // Slots saved before this existed have none until the next schedule
+    // regeneration fills it in — see utils/classType.js.
+    class_type: {
+      type: String,
+      enum: ['live', 'recorded'],
     },
     hour: {
       type: Number,

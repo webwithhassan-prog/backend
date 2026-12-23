@@ -3,6 +3,7 @@ const Payment = require("../models/Payment");
 const Client = require("../models/Client");
 const Plan = require("../models/Plan");
 const { unavailablePlanMessage } = require("../utils/planAvailability");
+const { takeSeat } = require("../utils/offerSeats");
 const { startForPlan, endFinishedParts } = require("../utils/packageAccess");
 const EBook = require("../models/EBook");
 const Course = require("../models/Course");
@@ -434,6 +435,17 @@ const confirmManualPayment = async (req, res) => {
           })
         : [payment];
 
+      // Without its package there is nothing to grant — this used to say
+      // "activated" while the client got no days.
+      const planCount = await Plan.countDocuments({
+        _id: { $in: batchPayments.map((p) => p.plan_ref) },
+      });
+      if (planCount === 0) {
+        return res.status(400).json({
+          message: "This package was deleted, so it can't be activated. Reject this payment and add the days from Enrollments.",
+        });
+      }
+
       if (payment.coupon_code) {
         await Coupon.updateOne(
           { code: payment.coupon_code },
@@ -496,6 +508,7 @@ const confirmManualPayment = async (req, res) => {
         p.verified_at = new Date();
         p.slip_url = null;
         await p.save();
+        await takeSeat(plan._id);
         await deleteCloudinaryImage(slipUrl);
 
         // No sales-log entry: the sales log is website (card) payments only.

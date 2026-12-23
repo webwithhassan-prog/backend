@@ -60,4 +60,4 @@ const invalidateOnAdminWrite = (req, res, next) => {
   next();
 };
 
-module.exports = { cachePublic, invalidateOnAdminWrite, onCacheClear };
+module.exports = { cachePublic, invalidateOnAdminWrite, onCacheClear, clearAll };
