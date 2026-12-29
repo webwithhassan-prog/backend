@@ -34,16 +34,30 @@ const backfillFrozenClocks = async (db) => {
   }
 };
 
+const RETRY_MS = 5000;
+
+// Keeps trying until the database answers. Exiting here instead took the
+// whole API down with it — requests in progress were cut off mid-reply, and
+// nothing worked until the hosting started the app again. This way it
+// recovers by itself, seconds after the database is reachable.
 const connectDB = async () => {
-  try {
-    const conn = await mongoose.connect(process.env.MONGO_URI);
-    console.log(`MongoDB connected: ${conn.connection.host}`);
-    await dropStaleIndexes(conn.connection.db);
-    await backfillFrozenClocks(conn.connection.db);
-  } catch (err) {
-    console.error(`MongoDB connection error: ${err.message}`);
+  if (!process.env.MONGO_URI) {
+    // Can't fix itself, so waiting would only hide it.
+    console.error('MONGO_URI is not set');
     process.exit(1);
   }
+  let conn;
+  while (!conn) {
+    try {
+      conn = await mongoose.connect(process.env.MONGO_URI);
+    } catch (err) {
+      console.error(`MongoDB connection error: ${err.message} — trying again in ${RETRY_MS / 1000}s`);
+      await new Promise((resolve) => setTimeout(resolve, RETRY_MS));
+    }
+  }
+  console.log(`MongoDB connected: ${conn.connection.host}`);
+  await dropStaleIndexes(conn.connection.db);
+  await backfillFrozenClocks(conn.connection.db);
 };
 
 module.exports = connectDB;

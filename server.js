@@ -121,6 +121,11 @@ app.use(invalidateOnAdminWrite);
 // Controllers answer failures with res.status(500).json({ message }) and
 // don't log them, so a broken flow (e.g. reviews failing on a duplicate
 // key) only surfaced when a client sent a photo. Log every 5xx reply.
+// When the cause is the database being unreachable, the reply is replaced
+// with a plain sentence: clients were shown "Operation `users.findOne()`
+// buffering timed out after 10000ms" when logging in.
+const DB_UNREACHABLE =
+  /buffering timed out|server selection|ECONNREFUSED|ECONNRESET|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|MongoNetwork|connection.*(closed|timed out)|before initial connection|topology/i;
 app.use((req, res, next) => {
   const json = res.json.bind(res);
   res.json = (body) => {
@@ -128,6 +133,12 @@ app.use((req, res, next) => {
       console.error(
         `[${res.statusCode}] ${req.method} ${req.originalUrl.split("?")[0]}: ${body?.message || ""}`,
       );
+      if (DB_UNREACHABLE.test(body?.message)) {
+        return json({
+          ...body,
+          message: "We're having a temporary problem on our side — please try again in a minute.",
+        });
+      }
     }
     return json(body);
   };
