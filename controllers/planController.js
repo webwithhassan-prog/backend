@@ -44,7 +44,7 @@ const getPlans = async (req, res) => {
 const TYPE_LABELS = {
   dietplan: "Customized Dietplan",
   workout: "Home Workouts",
-  combo: "Both Combined",
+  combo: "Workout + Dietplan",
 };
 
 // The packages page shows one card per type + duration, so a second plan

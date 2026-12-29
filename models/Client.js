@@ -30,6 +30,17 @@ const clientSchema = new mongoose.Schema(
       type: Date,
       default: null,
     },
+    // Every freeze, with the plans it counts against (utils/freezePolicy.js).
+    freeze_log: {
+      type: [{ _id: false, at: Date, plans: [String] }],
+      default: [],
+    },
+    // The plan of a client whose days an admin added by hand, so the freeze
+    // policy knows its length. Purchases are in active_plans instead.
+    manual_plan: {
+      type: { _id: false, id: String, days: Number, ends_at: Date },
+      default: null,
+    },
     banned: {
       type: Boolean,
       default: false,
@@ -98,6 +109,7 @@ const clientSchema = new mongoose.Schema(
         plan_ref: { type: mongoose.Schema.Types.ObjectId, ref: "Plan" },
         product_type: { type: String, enum: ["dietplan", "workout", "combo"] },
         expires_at: Date,
+        duration_days: Number,
       },
     ],
     purchased_ebooks: [

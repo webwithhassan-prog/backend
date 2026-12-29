@@ -24,6 +24,9 @@ const restartClock = (client) => {
       plan.expires_at = later(plan.expires_at);
     }
   }
+  if (client.manual_plan?.ends_at && new Date(client.manual_plan.ends_at) > frozenAt) {
+    client.manual_plan.ends_at = later(client.manual_plan.ends_at);
+  }
   // The next 15-day diet plan is due that much later too.
   if (client.last_dietplan_delivered_at) {
     client.last_dietplan_delivered_at = later(client.last_dietplan_delivered_at);

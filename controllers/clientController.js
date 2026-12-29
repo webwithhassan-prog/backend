@@ -3,6 +3,7 @@ const Client = require("../models/Client");
 const User = require("../models/User");
 const { attachComputedAccess } = require("../utils/clientAccess");
 const { stopClock, restartClock } = require("../utils/clientFreeze");
+const { freezeInfo, freezeRefusal, freezeEntry } = require("../utils/freezePolicy");
 const { forgetSession } = require("../middleware/auth");
 const { countryFromPhone } = require("../utils/countryFromPhone");
 const ProgressEntry = require("../models/ProgressEntry");
@@ -13,6 +14,10 @@ const numberIn = (value, min, max) => {
   const n = Number(String(value ?? "").replace(/[^\d.]/g, ""));
   return value !== "" && value != null && Number.isFinite(n) && n >= min && n <= max ? n : null;
 };
+
+// Hand-added days from this many up are a plan of their own (the shortest
+// package sold is 60 days); fewer are extra days on the current one.
+const MIN_PLAN_DAYS = 60;
 
 // @desc Get all clients (Enrollments)
 const getClients = async (req, res) => {
@@ -28,6 +33,7 @@ const getClients = async (req, res) => {
         const out = attachComputedAccess(c);
         // Older clients saved without a country show their number's.
         if (!out.country_code) Object.assign(out, countryFromPhone(out.phone_number));
+        out.freeze = freezeInfo(c);
         return { ...out, email: emailByUser.get(c.user_ref.toString()) || null };
       }),
     );
@@ -101,16 +107,33 @@ const getClientById = async (req, res) => {
 };
 
 // @desc Freeze a client (pause access). Their days stop counting until
-// they're resumed (utils/clientFreeze.js).
+// they're resumed (utils/clientFreeze.js). How often is limited by the
+// length of their plan (utils/freezePolicy.js).
 const freezeClient = async (req, res) => {
   try {
     const client = await Client.findById(req.params.id);
     if (!client) return res.status(404).json({ message: "Client not found" });
-    client.status = "paused";
-    stopClock(client);
-    await client.save();
+    if (client.status !== "paused") {
+      if (attachComputedAccess(client).status === "expired") {
+        return res
+          .status(400)
+          .json({ message: "This client's access has ended, so there are no days to freeze." });
+      }
+      const refusal = freezeRefusal(client);
+      if (refusal) return res.status(400).json({ message: refusal });
+      // Only if still not frozen, so a double click uses one freeze.
+      const now = new Date();
+      await Client.updateOne(
+        { _id: client._id, status: { $ne: "paused" } },
+        {
+          $set: { status: "paused", frozen_at: client.frozen_at || now },
+          $push: { freeze_log: freezeEntry(client, now) },
+        },
+      );
+    }
+    const frozen = await Client.findById(client._id);
     forgetSession(client.user_ref);
-    res.json(attachComputedAccess(client));
+    res.json(attachComputedAccess(frozen));
   } catch (err) {
     res.status(500).json({ message: err.message });
   }
@@ -175,15 +198,22 @@ const extendClient = async (req, res) => {
         .json({ message: "This client has no access days to deduct." });
     }
 
-    const now = new Date();
+    // A frozen or locked client's days stand still, so they're counted from
+    // the moment it stopped, and adding days doesn't resume them.
+    const now = client.frozen_at ? new Date(client.frozen_at) : new Date();
     if (days > 0) {
       const base =
         client.access_expires_at && new Date(client.access_expires_at) > now
           ? new Date(client.access_expires_at)
-          : now;
+          : new Date(now);
       base.setDate(base.getDate() + days);
       client.access_expires_at = base;
-      client.status = "active";
+      if (client.status !== "paused") client.status = "active";
+      // A whole plan added by hand comes with its own freezes. Shorter than
+      // the plan they're on, it changes nothing until that one ends.
+      if (days >= MIN_PLAN_DAYS && days >= (freezeInfo(client).plan_days || 0)) {
+        client.manual_plan = { id: crypto.randomUUID(), days, ends_at: base };
+      }
     } else if (days < 0) {
       const expiry = new Date(client.access_expires_at);
       expiry.setDate(expiry.getDate() + days);
@@ -248,7 +278,12 @@ const updateClient = async (req, res) => {
       if (!["active", "paused", "expired"].includes(body.status)) {
         return fail("Status must be active, paused or expired.");
       }
-      client.status = body.status;
+      // Resuming gives the frozen days back, the same as the Resume button.
+      // Freezing is done below, once everything else is known.
+      if (client.status === "paused" && body.status !== "paused" && !client.banned) {
+        restartClock(client);
+      }
+      if (body.status !== "paused") client.status = body.status;
     }
     if (body.access_expires_at !== undefined) {
       if (!body.access_expires_at) {
@@ -276,6 +311,37 @@ const updateClient = async (req, res) => {
     }
     if (client.has_dietplan && !client.last_dietplan_delivered_at) {
       client.last_dietplan_delivered_at = new Date();
+    }
+
+    if (body.plan_days !== undefined) {
+      const current = freezeInfo(client).manual_days;
+      if (body.plan_days === null || body.plan_days === "") {
+        if (current) client.manual_plan = null;
+      } else if (Number(body.plan_days) !== current || body.access_expires_at !== undefined) {
+        const n = Number(body.plan_days);
+        if (!Number.isInteger(n) || n < 1 || n > 3650) {
+          return fail("Plan length must be a whole number of days, 1 to 3650.");
+        }
+        if (!client.access_expires_at) {
+          return fail("Set the \"Access until\" date too, so the plan has an end.");
+        }
+        // A correction keeps the freezes already used on this plan.
+        client.manual_plan = {
+          id: current ? client.manual_plan.id : crypto.randomUUID(),
+          days: n,
+          ends_at: client.access_expires_at,
+        };
+      }
+    }
+    if (body.status === "paused" && client.status !== "paused") {
+      if (attachComputedAccess(client).status === "expired") {
+        return fail("This client's access has ended, so there are no days to freeze.");
+      }
+      const refusal = freezeRefusal(client);
+      if (refusal) return fail(refusal);
+      client.freeze_log.push(freezeEntry(client));
+      client.status = "paused";
+      stopClock(client);
     }
 
     if (body.email !== undefined && user) {

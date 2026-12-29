@@ -34,6 +34,29 @@ const backfillFrozenClocks = async (db) => {
   }
 };
 
+// Purchases made before their plan's length was saved with them: filled in
+// from the package, so the freeze policy knows it (utils/freezePolicy.js).
+const backfillPlanLengths = async (db) => {
+  try {
+    const plans = await db
+      .collection('plans')
+      .find({}, { projection: { duration_days: 1 } })
+      .toArray();
+    let filled = 0;
+    for (const { _id, duration_days } of plans) {
+      const { modifiedCount } = await db.collection('clients').updateMany(
+        { active_plans: { $elemMatch: { plan_ref: _id, duration_days: null } } },
+        { $set: { 'active_plans.$[p].duration_days': duration_days } },
+        { arrayFilters: [{ 'p.plan_ref': _id, 'p.duration_days': null }] },
+      );
+      filled += modifiedCount;
+    }
+    if (filled) console.log(`Plan lengths filled in for ${filled} purchase record(s)`);
+  } catch (err) {
+    console.error('Could not fill in plan lengths:', err.message);
+  }
+};
+
 const RETRY_MS = 5000;
 
 // Keeps trying until the database answers. Exiting here instead took the
@@ -58,6 +81,7 @@ const connectDB = async () => {
   console.log(`MongoDB connected: ${conn.connection.host}`);
   await dropStaleIndexes(conn.connection.db);
   await backfillFrozenClocks(conn.connection.db);
+  await backfillPlanLengths(conn.connection.db);
 };
 
 module.exports = connectDB;

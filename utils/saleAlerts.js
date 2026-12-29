@@ -17,7 +17,7 @@ const CATEGORY_LABELS = {
 const PLAN_TYPE_LABELS = {
   dietplan: "Dietplan",
   workout: "Home Workouts",
-  combo: "Both Combined",
+  combo: "Workout + Dietplan",
 };
 
 // Who bought what, for a SalesLog entry — shared by the sale email and the

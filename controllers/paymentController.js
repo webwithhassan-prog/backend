@@ -6,6 +6,7 @@ const Plan = require("../models/Plan");
 const { unavailablePlanMessage } = require("../utils/planAvailability");
 const { takeSeat } = require("../utils/offerSeats");
 const { startForPlan, endFinishedParts } = require("../utils/packageAccess");
+const { restartClock } = require("../utils/clientFreeze");
 const EBook = require("../models/EBook");
 const Course = require("../models/Course");
 const SalesLog = require("../models/SalesLog");
@@ -136,7 +137,7 @@ const resolveClientForSession = async (session, itemLabel) => {
 const PLAN_TYPE_LABELS = {
   dietplan: "Dietplan",
   workout: "Live Workout Sessions",
-  combo: "Complete Package (Dietplan + Workout)",
+  combo: "Workout + Dietplan",
 };
 const planDisplayName = (plan) =>
   `${PLAN_TYPE_LABELS[plan.product_type] || plan.product_type} - ${plan.duration_days} Days`;
@@ -519,6 +520,9 @@ const handleCheckoutCompleted = async (session) => {
   // Parts whose days are over switch off first, so the client gets
   // exactly what this purchase adds. Bought days go after the days the
   // client still has of the same part (see utils/packageAccess.js).
+  // A frozen client who buys is active again: their frozen days come back
+  // first, so the new days are counted from the right date.
+  if (!client.banned) restartClock(client);
   endFinishedParts(client, { atPurchase: true });
   const purchaseTime = new Date();
   // As things stood before this purchase — plans bought together (a
@@ -543,6 +547,7 @@ const handleCheckoutCompleted = async (session) => {
       plan_ref: plan._id,
       product_type: plan.product_type,
       expires_at: expiresAt,
+      duration_days: plan.duration_days,
     });
 
     if (plan.product_type === "dietplan" || plan.product_type === "combo") {
